@@ -135,9 +135,12 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         # bodypix decoding
         raw_poses = self._decode_poses(heatmap_logits, short_offsets, displacement_fwd, displacement_bwd)
 
-        mask = self._decode_mask(segments_logits, image_size, output.image_size, padding, self.mask_threshold)
+        mask = self._decode_segment(segments_logits, image_size, output.image_size,
+                                    padding, self.mask_threshold)
         mask = mask.astype(np.uint8) * 255
 
+        segmentation_masks = self._decode_segment(part_heatmap_logits, image_size, output.image_size,
+                                                  padding, self.mask_threshold)
 
         # debugging code
         # pre_processed = self.engine.pre_process_image(image, self.engine.first_input_name, flip_channels=False, padding=True)
@@ -167,7 +170,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                    kp.position.y / tensor_size.height,
                                    0, 1.0))
 
-            pose = BodyPixPose(float(score), list_of_vector4D(key_points), mask)
+            pose = BodyPixPose(float(score), list_of_vector4D(key_points), mask, segmentation_masks)
             pose.map_coordinates(output.image_size, Size2D.from_image(image), src_roi=output.padding_box)
             results.append(pose)
 
@@ -208,9 +211,9 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
         return poses
 
-    def _decode_mask(self, segments_logits: np.ndarray,
-                     original_size: Size2D, model_input_size: Size2D,
-                     padding: Padding, threshold: float) -> np.ndarray:
+    def _decode_segment(self, segments_logits: np.ndarray,
+                        original_size: Size2D, model_input_size: Size2D,
+                        padding: Padding, threshold: float) -> np.ndarray:
         tensors = scale_and_crop_to_input_tensor_shape(
             segments_logits,
             int(original_size.height), int(original_size.width),
@@ -220,7 +223,6 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         )
 
         return to_mask_tensor(tensors, threshold)
-
 
     def _calculate_padding(self, input_size: Size2D, target_size: Size2D) -> Padding:
         input_height, input_width = input_size.height, input_size.width
