@@ -2,6 +2,8 @@
 # https://github.com/tensorflow/tfjs-models/blob/body-pix-v2.0.4/body-pix/src/util.ts
 
 import logging
+
+import cv2
 import math
 from collections import namedtuple
 from typing import List, Optional, Tuple, Union
@@ -234,16 +236,22 @@ def scale_and_crop_to_input_tensor_shape(
     resized_width: int,
     padding: Padding,
     apply_sigmoid_activation: bool = False,
-    resize_method: Optional[str] = None
+    resize_method: Optional[str] = None,
+    skip_padding_and_resize: bool = False
 ) -> np.ndarray:
     resized_and_padded = resize_image_to(
         image,
         ImageSize(height=resized_height, width=resized_width),
         resize_method=resize_method
     )
+
     if apply_sigmoid_activation:
         resized_and_padded = get_sigmoid(resized_and_padded)
         LOGGER.debug('after sigmoid: %r', resized_and_padded.shape)
+
+    if skip_padding_and_resize:
+        return resized_and_padded
+
     return remove_padding_and_resize_back(
         resized_and_padded,
         input_height, input_width,

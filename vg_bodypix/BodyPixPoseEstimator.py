@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import List, Optional, Tuple, Sequence
 
+import cv2
 import numpy as np
 from visiongraph.data.Asset import Asset
 from visiongraph.data.RepositoryAsset import RepositoryAsset
@@ -10,12 +11,14 @@ from visiongraph.estimator.spatial.pose.PoseEstimator import PoseEstimator
 from visiongraph.model.geometry.Size2D import Size2D
 from visiongraph.model.types.InputShapeOrder import InputShapeOrder
 from visiongraph.result.ResultList import ResultList
-from visiongraph.result.spatial.pose.COCOPose import COCOPose
+from visiongraph.util import ImageUtils
 from visiongraph.util.VectorUtils import list_of_vector4D
 
 from vg_bodypix.BodyPixPose import BodyPixPose
+from vg_bodypix.bodypix_js_utils.decode_part_map import to_mask_tensor
 from vg_bodypix.bodypix_js_utils.keypoints import PART_NAMES
 from vg_bodypix.bodypix_js_utils.multi_person.decode_multiple_poses import decodeMultiplePoses
+from vg_bodypix.bodypix_js_utils.util import scale_and_crop_to_input_tensor_shape, Padding
 
 _NUM_KEYPOINTS = 17
 
@@ -63,6 +66,9 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                                     padding=True,
                                                     transpose=True,
                                                     order=InputShapeOrder.NCHW)
+        # mask
+        self.mask_threshold: float = 0.1
+
         # set padding color
         self.engine.padding_color = (0, 0, 0)
 
@@ -123,10 +129,32 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         displacement_bwd = self._prepare_output(displacement_bwd)
         displacement_fwd = self._prepare_output(displacement_fwd)
 
+        image_size = Size2D.from_image(image)
+        padding = self._calculate_padding(image_size, output.image_size)
+
         # bodypix decoding
         raw_poses = self._decode_poses(heatmap_logits, short_offsets, displacement_fwd, displacement_bwd)
 
-        # visiongraph convertion
+        mask = self._decode_mask(segments_logits, image_size, output.image_size, padding, self.mask_threshold)
+        mask = mask.astype(np.uint8) * 255
+
+
+        # debugging code
+        # pre_processed = self.engine.pre_process_image(image, self.engine.first_input_name, flip_channels=False, padding=True)
+        # img: np.ndarray = pre_processed[0]
+        # img = np.rollaxis(img.squeeze(), 0, 3).astype(np.uint8)
+        #
+        # cv2.imshow("Input", img)
+        #
+        # mask = segments_logits.astype(np.uint8)
+        # mask = cv2.resize(mask, (int(output.image_size.width), int(output.image_size.height)))
+        # mask = np.expand_dims(mask, axis=2)
+        #
+        # cv2.imshow("Segment", mask.astype(np.uint8))
+        # cv2.imshow("Combined", img - mask)
+        # cv2.waitKey(0)
+
+        # visiongraph conversion
         results = ResultList()
         for raw_pose in raw_poses:
             score = raw_pose.score
@@ -139,7 +167,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                    kp.position.y / tensor_size.height,
                                    0, 1.0))
 
-            pose = COCOPose(float(score), list_of_vector4D(key_points))
+            pose = BodyPixPose(float(score), list_of_vector4D(key_points), mask)
             pose.map_coordinates(output.image_size, Size2D.from_image(image), src_roi=output.padding_box)
             results.append(pose)
 
@@ -179,6 +207,43 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         )
 
         return poses
+
+    def _decode_mask(self, segments_logits: np.ndarray,
+                     original_size: Size2D, model_input_size: Size2D,
+                     padding: Padding, threshold: float) -> np.ndarray:
+        tensors = scale_and_crop_to_input_tensor_shape(
+            segments_logits,
+            int(original_size.height), int(original_size.width),
+            int(model_input_size.height), int(model_input_size.width),
+            padding=padding, apply_sigmoid_activation=True, resize_method=None,
+            skip_padding_and_resize=False
+        )
+
+        return to_mask_tensor(tensors, threshold)
+
+
+    def _calculate_padding(self, input_size: Size2D, target_size: Size2D) -> Padding:
+        input_height, input_width = input_size.height, input_size.width
+        target_aspect = target_size.width / target_size.height
+        aspect = input_width / input_height
+        if aspect < target_aspect:
+            # pads the width
+            padding = Padding(
+                top=0,
+                bottom=0,
+                left=round(0.5 * (target_aspect * input_height - input_width)),
+                right=round(0.5 * (target_aspect * input_height - input_width))
+            )
+        else:
+            # pads the height
+            padding = Padding(
+                top=round(0.5 * ((1.0 / target_aspect) * input_width - input_height)),
+                bottom=round(0.5 * ((1.0 / target_aspect) * input_width - input_height)),
+                left=0,
+                right=0
+            )
+
+        return padding
 
     def _prepare_output(self, tensor: np.ndarray) -> np.ndarray:
         t = np.asarray(tensor[0])
