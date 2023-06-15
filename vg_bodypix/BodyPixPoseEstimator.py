@@ -66,6 +66,14 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         # set padding color
         self.engine.padding_color = (0, 0, 0)
 
+        # output names
+        self.segments_logits_name = "float_segments"
+        self.part_heatmaps_name = "float_part_heatmaps"
+
+        self.heatmaps_name = "float_heatmaps"
+        self.long_offsets_name = "float_long_offsets"
+        self.short_offsets_name = "float_short_offsets"
+
         self.displacement_fwd_name = "displacement_fwd"
         self.displacement_bwd_name = "displacement_bwd"
 
@@ -76,6 +84,13 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
     def setup(self):
         self.engine.setup()
 
+        self.segments_logits_name = self._get_fuzzy_output_name(self.segments_logits_name)
+        self.part_heatmaps_name = self._get_fuzzy_output_name(self.part_heatmaps_name)
+
+        self.heatmaps_name = self._get_fuzzy_output_name(self.heatmaps_name)
+        self.long_offsets_name = self._get_fuzzy_output_name(self.long_offsets_name)
+        self.short_offsets_name = self._get_fuzzy_output_name(self.short_offsets_name)
+
         self.displacement_bwd_name = self._get_fuzzy_output_name(self.displacement_bwd_name)
         self.displacement_fwd_name = self._get_fuzzy_output_name(self.displacement_fwd_name)
 
@@ -84,13 +99,13 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         tensor_size = output.image_size
 
         # segments
-        segments_logits = output[self._get_fuzzy_output_name("float_segments")]
-        part_heatmap_logits = output[self._get_fuzzy_output_name("float_part_heatmaps")]
+        segments_logits = output[self.segments_logits_name]
+        part_heatmap_logits = output[self.part_heatmaps_name]
 
         # keypoints
-        heatmap_logits = output[self._get_fuzzy_output_name("float_heatmaps")]
-        long_offsets = output[self._get_fuzzy_output_name("float_long_offsets")]
-        short_offsets = output[self._get_fuzzy_output_name("float_short_offsets")]
+        heatmap_logits = output[self.heatmaps_name]
+        long_offsets = output[self.long_offsets_name]
+        short_offsets = output[self.short_offsets_name]
 
         # displacement
         displacement_bwd = output[self.displacement_bwd_name]
