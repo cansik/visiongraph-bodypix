@@ -28,7 +28,7 @@ class PoseEstimationExample(BaseGraph):
                 pose_network, 128, (256, 256), 0.5
             )
         else:
-            self.network = BodyPixPoseEstimator.create(BodyPixPoseConfig.RESNET_S32_480x640)
+            self.network = BodyPixPoseEstimator.create(BodyPixPoseConfig.RESNET_S16_240x320_FP32)
         self.fps_tracer = FPSTracer()
         self.tracker = MotpyTracker()
 

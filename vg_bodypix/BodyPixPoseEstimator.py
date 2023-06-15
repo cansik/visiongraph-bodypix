@@ -1,9 +1,8 @@
+from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Sequence
 
-import cv2
 import numpy as np
-
 from visiongraph.data.Asset import Asset
 from visiongraph.data.RepositoryAsset import RepositoryAsset
 from visiongraph.estimator.engine.InferenceEngineFactory import InferenceEngine, InferenceEngineFactory
@@ -18,32 +17,52 @@ from vg_bodypix.BodyPixPose import BodyPixPose
 from vg_bodypix.bodypix_js_utils.keypoints import PART_NAMES
 from vg_bodypix.bodypix_js_utils.multi_person.decode_multiple_poses import decodeMultiplePoses
 
-_RESNET_PARAMS = 1.0, [123.15, 115.90, 103.06]
+_NUM_KEYPOINTS = 17
+
+_IMAGENET_SCALE = 1.0
+_IMAGENET_MEAN = [123.15, 115.90, 103.06]
+
+
+@dataclass
+class _Config:
+    assets: Sequence[Asset]
+    num_keypoints: int
+    stride: int
+    scale: float
+    mean: Sequence[float]
 
 
 class BodyPixPoseConfig(Enum):
-    MOBILE_NET_S16_480x640 = RepositoryAsset("bodypix-mobilenet100-stride16-480x640.onnx"), 17, 16
-    RESNET_S16_240x320 = RepositoryAsset("bodypix-resnet-stride16-240x320.onnx"), 17, 16
-    RESNET_S16_480x640 = RepositoryAsset("bodypix-resnet-stride16-480x640.onnx"), 17, 16
-    RESNET_S32_240x320 = RepositoryAsset("bodypix-resnet-stride32-240x320.onnx"), 17, 32
-    RESNET_S32_480x640 = RepositoryAsset("bodypix-resnet-stride32-480x640.onnx"), 17, 32
+    RESNET_S16_240x320_FP32 = _Config(
+        RepositoryAsset.openVino("bodypix-resnet-stride16-240x320-fp32"),
+        _NUM_KEYPOINTS, 16, _IMAGENET_SCALE, _IMAGENET_MEAN)
+    RESNET_S16_480x640_FP32 = _Config(
+        RepositoryAsset.openVino("bodypix-resnet-stride16-480x640-fp32"),
+        _NUM_KEYPOINTS, 16, _IMAGENET_SCALE, _IMAGENET_MEAN)
+
+    RESNET_S32_240x320_FP32 = _Config(
+        RepositoryAsset.openVino("bodypix-resnet-stride32-240x320-fp32"),
+        _NUM_KEYPOINTS, 32, _IMAGENET_SCALE, _IMAGENET_MEAN)
+    RESNET_S32_480x640_FP32 = _Config(
+        RepositoryAsset.openVino("bodypix-resnet-stride32-480x640-fp32"),
+        _NUM_KEYPOINTS, 32, _IMAGENET_SCALE, _IMAGENET_MEAN)
 
 
 class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
-    def __init__(self, *assets: Asset, num_keypoints: int, stride: int, min_score: float = 0.2,
-                 engine: InferenceEngine = InferenceEngine.ONNX):
+    def __init__(self, config: _Config, min_score: float = 0.2,
+                 engine: InferenceEngine = InferenceEngine.OpenVINO2):
         super().__init__(min_score)
 
-        self.num_keypoints = num_keypoints
-        self.stride = stride
+        self.num_keypoints = config.num_keypoints
+        self.stride = config.stride
 
-        self.engine = InferenceEngineFactory.create(engine, assets,
+        self.engine = InferenceEngineFactory.create(engine, config.assets,
                                                     flip_channels=False,
-                                                    scale=1.0,
-                                                    mean=[123.15, 115.90, 103.06],
+                                                    scale=config.scale,
+                                                    mean=config.mean,
                                                     padding=True,
-                                                    transpose=False,
-                                                    order=InputShapeOrder.NWHC)
+                                                    transpose=True,
+                                                    order=InputShapeOrder.NCHW)
         # set padding color
         self.engine.padding_color = (0, 0, 0)
 
@@ -52,6 +71,8 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
         self.max_pose_detection = 1
 
+        self.debug = False
+
     def setup(self):
         self.engine.setup()
 
@@ -59,25 +80,29 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         self.displacement_fwd_name = self._get_fuzzy_output_name(self.displacement_fwd_name)
 
     def process(self, image: np.ndarray) -> ResultList[BodyPixPose]:
-        w, h = self.engine.first_input_shape[1:3]
-
         output = self.engine.process(image)
         tensor_size = output.image_size
 
         # segments
-        segments_logits = output["float_segments"]
-        part_heatmap_logits = output["float_part_heatmaps"]
+        segments_logits = output[self._get_fuzzy_output_name("float_segments")]
+        part_heatmap_logits = output[self._get_fuzzy_output_name("float_part_heatmaps")]
 
         # keypoints
-        heatmap_logits = output["float_heatmaps"]
-        long_offsets = output["float_long_offsets"]
-        short_offsets = output["float_short_offsets"]
+        heatmap_logits = output[self._get_fuzzy_output_name("float_heatmaps")]
+        long_offsets = output[self._get_fuzzy_output_name("float_long_offsets")]
+        short_offsets = output[self._get_fuzzy_output_name("float_short_offsets")]
 
         # displacement
         displacement_bwd = output[self.displacement_bwd_name]
         displacement_fwd = output[self.displacement_fwd_name]
 
-        self._visualize_heatmaps(heatmap_logits)
+        if self.debug:
+            self._visualize_heatmaps(heatmap_logits)
+
+        heatmap_logits = self._prepare_output(heatmap_logits)
+        short_offsets = self._prepare_output(short_offsets)
+        displacement_bwd = self._prepare_output(displacement_bwd)
+        displacement_fwd = self._prepare_output(displacement_fwd)
 
         results = ResultList()
 
@@ -106,11 +131,10 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                 return output_name
         raise Exception(f"Output Name '{name}' not found in {names}")
 
-    def _visualize_heatmaps(self,  heatmap_logits: np.ndarray):
+    def _visualize_heatmaps(self, heatmap_logits: np.ndarray):
         import matplotlib.pyplot as plt
 
         hmaps = np.asarray(heatmap_logits[0])
-        hmaps = hmaps.reshape((17, 20, 15))
 
         fig = plt.figure(figsize=(8, 8))
         columns = 4
@@ -124,10 +148,10 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
     def _decode_poses(self, heatmap_logits: np.ndarray, short_offsets: np.ndarray,
                       displacement_fwd: np.ndarray, displacement_bwd: np.ndarray):
         poses = decodeMultiplePoses(
-            scoresBuffer=np.asarray(heatmap_logits[0]),
-            offsetsBuffer=np.asarray(short_offsets[0]),
-            displacementsFwdBuffer=np.asarray(displacement_fwd[0]),
-            displacementsBwdBuffer=np.asarray(displacement_bwd[0]),
+            scoresBuffer=heatmap_logits,
+            offsetsBuffer=short_offsets,
+            displacementsFwdBuffer=displacement_fwd,
+            displacementsBwdBuffer=displacement_bwd,
             outputStride=self.stride,
             maxPoseDetections=self.max_pose_detection,
             scoreThreshold=self.min_score
@@ -135,10 +159,15 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
         return poses
 
+    def _prepare_output(self, tensor: np.ndarray) -> np.ndarray:
+        t = np.asarray(tensor[0])
+        if self.engine.order == InputShapeOrder.NCHW:
+            t = np.rollaxis(t, 0, 3)
+        return t
+
     def release(self):
         self.engine.release()
 
     @staticmethod
-    def create(config: BodyPixPoseConfig = BodyPixPoseConfig.MOBILE_NET_S16_480x640) -> "BodyPixPoseEstimator":
-        model, num_keypoints, stride = config.value
-        return BodyPixPoseEstimator(model, num_keypoints=num_keypoints, stride=stride)
+    def create(config: BodyPixPoseConfig = BodyPixPoseConfig.RESNET_S16_480x640_FP32) -> "BodyPixPoseEstimator":
+        return BodyPixPoseEstimator(config.value)
