@@ -114,14 +114,20 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         if self.debug:
             self._visualize_heatmaps(heatmap_logits)
 
+        # prepare outputs
+        segments_logits = self._prepare_output(segments_logits)
+        part_heatmap_logits = self._prepare_output(part_heatmap_logits)
+
         heatmap_logits = self._prepare_output(heatmap_logits)
         short_offsets = self._prepare_output(short_offsets)
         displacement_bwd = self._prepare_output(displacement_bwd)
         displacement_fwd = self._prepare_output(displacement_fwd)
 
-        results = ResultList()
-
+        # bodypix decoding
         raw_poses = self._decode_poses(heatmap_logits, short_offsets, displacement_fwd, displacement_bwd)
+
+        # visiongraph convertion
+        results = ResultList()
         for raw_pose in raw_poses:
             score = raw_pose.score
             key_points: List[Tuple[float, float, float, float]] = []
