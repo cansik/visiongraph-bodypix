@@ -6,11 +6,6 @@ from typing import Optional, Sequence
 import numpy as np
 
 try:
-    import tensorflow as tf
-except ImportError:
-    tf = None
-
-try:
     import cv2
 except ImportError:
     cv2 = None
@@ -55,21 +50,6 @@ def box_blur_image(image: np.ndarray, blur_size: int) -> np.ndarray:
 def get_image_size(image: np.ndarray):
     height, width, *_ = image.shape
     return ImageSize(height=height, width=width)
-
-
-def _resize_image_to_using_tf(
-    image_array: np.ndarray,
-    image_size: ImageSize,
-    resize_method: Optional[str] = None
-) -> np.ndarray:
-    if not resize_method:
-        resize_method = tf.image.ResizeMethod.BILINEAR
-    LOGGER.debug('resizing image: %r -> %r', image_array.shape, image_size)
-    return tf.image.resize(
-        image_array,
-        (image_size.height, image_size.width),
-        method=resize_method
-    )
 
 
 def _get_pil_image(image_array: np.ndarray) -> 'PIL.Image':
@@ -171,9 +151,6 @@ def resize_image_to(
     if get_image_size(image_array) == image_size:
         LOGGER.debug('image has already desired size: %s', image_size)
         return image_array
-
-    if tf is not None:
-        return _resize_image_to_using_tf(image_array, image_size, resize_method)
     return _resize_image_to_using_numpy(image_array, image_size, resize_method)
 
 
@@ -184,14 +161,6 @@ def crop_and_resize_batch(  # pylint: disable=too-many-locals
     crop_size: Sequence[int],
     method='bilinear',
 ) -> np.ndarray:
-    if tf is not None:
-        return tf.image.crop_and_resize(
-            image_array_batch,
-            boxes=boxes,
-            box_indices=box_indices,
-            crop_size=crop_size,
-            method=method
-        )
     assert list(box_indices) == [0]
     assert len(boxes) == 1
     assert len(crop_size) == 2
@@ -227,19 +196,6 @@ def rgb_to_bgr(image: np.ndarray) -> np.ndarray:
     return bgr_to_rgb(image)
 
 
-def _load_image_using_tf(
-    local_image_path: str,
-    image_size: Optional[ImageSize] = None
-) -> np.ndarray:
-    image = tf.keras.preprocessing.image.load_img(
-        local_image_path
-    )
-    image_array = tf.keras.preprocessing.image.img_to_array(image)
-    if image_size is not None:
-        image_array = resize_image_to(image_array, image_size)
-    return image_array
-
-
 def _load_image_using_pillow(
     local_image_path: str,
     image_size: Optional[ImageSize] = None
@@ -255,13 +211,7 @@ def load_image(
     local_image_path: str,
     image_size: Optional[ImageSize] = None
 ) -> np.ndarray:
-    if tf is not None:
-        return _load_image_using_tf(local_image_path, image_size=image_size)
     return _load_image_using_pillow(local_image_path, image_size=image_size)
-
-
-def save_image_using_tf(image_array: np.ndarray, path: str):
-    tf.keras.preprocessing.image.save_img(path, image_array)
 
 
 def save_image_using_pillow(image_array: np.ndarray, path: str):
@@ -272,7 +222,4 @@ def save_image_using_pillow(image_array: np.ndarray, path: str):
 def write_image_to(image_array: np.ndarray, path: str):
     LOGGER.info('writing image to: %r', path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if tf is not None:
-        save_image_using_tf(image_array, path)
-    else:
-        save_image_using_pillow(image_array, path)
+    save_image_using_pillow(image_array, path)

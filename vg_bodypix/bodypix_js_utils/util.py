@@ -2,16 +2,9 @@
 # https://github.com/tensorflow/tfjs-models/blob/body-pix-v2.0.4/body-pix/src/util.ts
 
 import logging
-
-import cv2
 import math
 from collections import namedtuple
 from typing import List, Optional, Tuple, Union
-
-try:
-    import tensorflow as tf
-except ImportError:
-    tf = None
 
 import numpy as np
 
@@ -21,9 +14,7 @@ from vg_bodypix.utils.image import (
     resize_image_to,
     ImageSize
 )
-
 from .types import Keypoint, Pose, Vector2D
-
 
 LOGGER = logging.getLogger(__name__)
 
@@ -123,28 +114,18 @@ def pad_and_resize_to(
             right=0
         )
 
-    if tf is not None:
-        padded = tf.image.pad_to_bounding_box(
-            image,
-            offset_height=padding.top,
-            offset_width=padding.left,
-            target_height=padding.top + input_height + padding.bottom,
-            target_width=padding.left + input_width + padding.right
-        )
-        resized = tf.image.resize([padded], [target_height, target_width])[0]
-    else:
-        padded = _pad_image_like_tensorflow(image, padding)
-        LOGGER.debug(
-            'padded: %r (%r) -> %r (%r)',
-            image.shape, image.dtype, padded.shape, padded.dtype
-        )
-        resized = resize_image_to(
-            padded, ImageSize(width=target_width, height=target_height)
-        )
-        LOGGER.debug(
-            'resized: %r (%r) -> %r (%r)',
-            padded.shape, padded.dtype, resized.shape, resized.dtype
-        )
+    padded = _pad_image_like_tensorflow(image, padding)
+    LOGGER.debug(
+        'padded: %r (%r) -> %r (%r)',
+        image.shape, image.dtype, padded.shape, padded.dtype
+    )
+    resized = resize_image_to(
+        padded, ImageSize(width=target_width, height=target_height)
+    )
+    LOGGER.debug(
+        'resized: %r (%r) -> %r (%r)',
+        padded.shape, padded.dtype, resized.shape, resized.dtype
+    )
     return resized, padding
 
 
@@ -152,8 +133,6 @@ def get_images_batch(image: np.ndarray) -> np.ndarray:
     if len(image.shape) == 4:
         return image
     if len(image.shape) == 3:
-        if tf is not None:
-            return image[tf.newaxis, ...]
         return np.expand_dims(image, axis=0)
     raise ValueError('invalid dimension, shape=%s' % str(image.shape))
 
@@ -189,41 +168,11 @@ def remove_padding_and_resize_back(
     )[0]
 
 
-def remove_padding_and_resize_back_simple(
-    resized_and_padded: np.ndarray,
-    original_height: int,
-    original_width: int,
-    padding: Padding,
-    resize_method: Optional[str] = None
-) -> np.ndarray:
-    padded_height = padding.top + original_height + padding.bottom
-    padded_width = padding.left + original_width + padding.right
-    padded = resize_image_to(
-        resized_and_padded,
-        ImageSize(height=padded_height, width=padded_width),
-        resize_method=resize_method
-    )
-    cropped = tf.image.crop_to_bounding_box(
-        padded,
-        offset_height=padding.top,
-        offset_width=padding.left,
-        target_height=original_height,
-        target_width=original_width
-    )
-    return cropped[0]
-
-
-def _get_sigmoid_using_tf(x: np.ndarray):
-    return tf.math.sigmoid(x)
-
-
 def _get_sigmoid_using_numpy(x: np.ndarray):
     return 1/(1 + np.exp(-x))
 
 
 def get_sigmoid(x: np.ndarray):
-    if tf is not None:
-        return _get_sigmoid_using_tf(x)
     return _get_sigmoid_using_numpy(x)
 
 
