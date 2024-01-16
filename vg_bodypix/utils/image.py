@@ -74,6 +74,10 @@ def _numpy_bilinear_resize_2d(  # pylint: disable=too-many-locals
     `image` is a 2-D numpy array
     `height` and `width` are the desired spatial dimension of the new 2-D array.
     """
+
+    # remove bilinear resize
+    return cv2.resize(image, (width, height), cv2.INTER_LINEAR)
+
     img_height, img_width = image.shape
 
     image = image.ravel()
