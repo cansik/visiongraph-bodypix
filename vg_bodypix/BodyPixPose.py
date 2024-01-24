@@ -24,7 +24,21 @@ class BodyPixPose(COCOPose, InstanceSegmentationResult):
                                                 use_class_color, min_score, **kwargs)
         COCOPose.annotate(self, image, show_info, info_text, color, show_bounding_box, min_score, **kwargs)
 
-    def get_colored_segmentation_masks(self):
+    @property
+    def combined_part_map(self) -> np.ndarray:
+        combined_mask = np.zeros(shape=self.segmentation_masks[0].shape, dtype=np.uint8)
+
+        # Iterate through each mask and assign a unique ID
+        current_id = 0
+        for mask in self.segmentation_masks:
+            # Assign the current ID to the inverted mask
+            combined_mask[mask == 0] = current_id
+            current_id += 1
+
+        return combined_mask
+
+    @property
+    def colored_part_map(self):
         _part_colors = RAINBOW_PART_COLORS
         part_colors_array = np.asarray(_part_colors)
         default_color = (0, 0, 0)
@@ -38,7 +52,8 @@ class BodyPixPose(COCOPose, InstanceSegmentationResult):
 
         part_segmentation_colored = np.take(
             part_colors_with_default_array,
-            self.segmentation_masks,
+            self.combined_part_map,
             axis=-2
         )
-        return part_segmentation_colored
+
+        return part_segmentation_colored.astype(np.uint8)

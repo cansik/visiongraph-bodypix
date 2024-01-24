@@ -4,14 +4,15 @@ from typing import List, Optional, Tuple, Sequence
 
 import cv2
 import numpy as np
+from visiongraph import LocalAsset
 from visiongraph.data.Asset import Asset
 from visiongraph.data.RepositoryAsset import RepositoryAsset
 from visiongraph.estimator.engine.InferenceEngineFactory import InferenceEngine, InferenceEngineFactory
 from visiongraph.estimator.spatial.pose.PoseEstimator import PoseEstimator
+from visiongraph.external.intel.models.yolo import sigmoid
 from visiongraph.model.geometry.Size2D import Size2D
 from visiongraph.model.types.InputShapeOrder import InputShapeOrder
 from visiongraph.result.ResultList import ResultList
-from visiongraph.util import ImageUtils
 from visiongraph.util.VectorUtils import list_of_vector4D
 
 from vg_bodypix.BodyPixPose import BodyPixPose
@@ -25,6 +26,9 @@ _NUM_KEYPOINTS = 17
 _IMAGENET_SCALE = 1.0
 _IMAGENET_MEAN = [123.15, 115.90, 103.06]
 
+_MOBILENET_SCALE = 127.5
+_MOBILENET_MEAN = [128, 128, 128]
+
 
 @dataclass
 class _Config:
@@ -36,6 +40,11 @@ class _Config:
 
 
 class BodyPixPoseConfig(Enum):
+    MOBILENET_S8_480x640_FP32 = _Config(
+        [LocalAsset("media/bodypix-mobilenet-100-s8-fp32-480x640.xml"),
+         LocalAsset("media/bodypix-mobilenet-100-s8-fp32-480x640.bin")],
+        _NUM_KEYPOINTS, 8, _MOBILENET_SCALE, _MOBILENET_MEAN)
+
     RESNET_S16_240x320_FP32 = _Config(
         RepositoryAsset.openVino("bodypix-resnet-stride16-240x320-fp32"),
         _NUM_KEYPOINTS, 16, _IMAGENET_SCALE, _IMAGENET_MEAN)
@@ -67,7 +76,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                                     transpose=True,
                                                     order=InputShapeOrder.NCHW)
         # mask
-        self.mask_threshold: float = 0.1
+        self.mask_threshold: float = 0.01
 
         # set padding color
         self.engine.padding_color = (0, 0, 0)
@@ -132,30 +141,55 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         image_size = Size2D.from_image(image)
         padding = self._calculate_padding(image_size, output.image_size)
 
+        # segment logits hack
+        h, w = segments_logits.shape[:2]
+        sig2 = np.zeros(shape=(h + 1, w + 1, 1))
+        sig2[0:h, 0:w, :] = segments_logits[:]
+        segments_logits = sig2
+
         # bodypix decoding
         raw_poses = self._decode_poses(heatmap_logits, short_offsets, displacement_fwd, displacement_bwd)
 
         mask = self._decode_segment(segments_logits, image_size, output.image_size,
                                     padding, self.mask_threshold)
-        mask = mask.astype(np.uint8) * 255
+        mask = (mask * 255).astype(np.uint8)
 
         segmentation_masks = self._decode_segment(part_heatmap_logits, image_size, output.image_size,
                                                   padding, self.mask_threshold)
 
         # debugging code
-        # pre_processed = self.engine.pre_process_image(image, self.engine.first_input_name, flip_channels=False, padding=True)
-        # img: np.ndarray = pre_processed[0]
-        # img = np.rollaxis(img.squeeze(), 0, 3).astype(np.uint8)
-        #
-        # cv2.imshow("Input", img)
-        #
-        # mask = segments_logits.astype(np.uint8)
-        # mask = cv2.resize(mask, (int(output.image_size.width), int(output.image_size.height)))
-        # mask = np.expand_dims(mask, axis=2)
-        #
-        # cv2.imshow("Segment", mask.astype(np.uint8))
-        # cv2.imshow("Combined", img - mask)
-        # cv2.waitKey(0)
+        if False:
+            pre_processed = self.engine.pre_process_image(image, self.engine.first_input_name, flip_channels=False,
+                                                          padding=True)
+            img: np.ndarray = pre_processed[0]
+            img = np.rollaxis(img.squeeze(), 0, 3).astype(np.uint8)
+
+            cv2.imshow("Input", img)
+
+            segments_logits = sigmoid(segments_logits)
+            # n_mask = cv2.normalize(segments_logits,  None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+            # b_mask = segments_logits.astype(np.uint8)
+            b_mask = cv2.resize(segments_logits, (int(output.image_size.width), int(output.image_size.height)),
+                                interpolation=cv2.INTER_LANCZOS4)
+            b_mask = np.expand_dims(b_mask, axis=2)
+            b_mask = (b_mask * 255).astype(np.uint8)
+            cv2.imshow("Segment", b_mask)
+
+            hand_mask = segmentation_masks[:, :, 10]
+            b_hand_mask = cv2.resize(hand_mask, (int(output.image_size.width), int(output.image_size.height)),
+                                     interpolation=cv2.INTER_NEAREST)
+            b_hand_mask = np.expand_dims(b_hand_mask, axis=2)
+            b_hand_mask = b_hand_mask.astype(np.uint8) * 255
+
+            # img[:, :, 0] = b_mask[:, :, 0]
+            img[:, :, 2] = b_mask[:, :, 0]
+
+            cv2.imshow("Combined", img)
+            cv2.waitKey(0)
+
+        # fix format of masks
+        mask = mask.squeeze()
+        segmentation_masks = np.transpose(segmentation_masks, (2, 0, 1))
 
         # visiongraph conversion
         results = ResultList()
