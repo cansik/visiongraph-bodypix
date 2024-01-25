@@ -32,7 +32,7 @@ class BodyPixPose(COCOPose, InstanceSegmentationResult):
         current_id = 0
         for mask in self.segmentation_masks:
             # Assign the current ID to the inverted mask
-            combined_mask[mask == 0] = current_id
+            combined_mask[mask == 1] = current_id
             current_id += 1
 
         return combined_mask

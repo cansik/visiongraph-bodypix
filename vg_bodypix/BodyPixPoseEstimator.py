@@ -19,6 +19,7 @@ from vg_bodypix.BodyPixPose import BodyPixPose
 from vg_bodypix.bodypix_js_utils.decode_part_map import to_mask_tensor
 from vg_bodypix.bodypix_js_utils.keypoints import PART_NAMES
 from vg_bodypix.bodypix_js_utils.multi_person.decode_multiple_poses import decodeMultiplePoses
+from vg_bodypix.bodypix_js_utils.part_channels import PART_CHANNELS
 from vg_bodypix.bodypix_js_utils.util import scale_and_crop_to_input_tensor_shape, Padding
 
 _NUM_KEYPOINTS = 17
@@ -77,6 +78,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                                     order=InputShapeOrder.NCHW)
         # mask
         self.mask_threshold: float = 0.01
+        self.part_mask_threshold: float = 0.3
 
         # set padding color
         self.engine.padding_color = (0, 0, 0)
@@ -127,7 +129,8 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         displacement_fwd = output[self.displacement_fwd_name]
 
         if self.debug:
-            self._visualize_heatmaps(heatmap_logits)
+            self._visualize_maps(heatmap_logits, "Heatmaps", figure_titles=PART_NAMES)
+            self._visualize_maps(part_heatmap_logits, "PartMaps", columns=6, figure_titles=PART_CHANNELS)
 
         # prepare outputs
         segments_logits = self._prepare_output(segments_logits)
@@ -142,10 +145,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         padding = self._calculate_padding(image_size, output.image_size)
 
         # segment logits hack
-        h, w = segments_logits.shape[:2]
-        sig2 = np.zeros(shape=(h + 1, w + 1, 1))
-        sig2[0:h, 0:w, :] = segments_logits[:]
-        segments_logits = sig2
+        segments_logits = self._fix_logits_size(segments_logits)
 
         # bodypix decoding
         raw_poses = self._decode_poses(heatmap_logits, short_offsets, displacement_fwd, displacement_bwd)
@@ -154,8 +154,26 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                     padding, self.mask_threshold)
         mask = (mask * 255).astype(np.uint8)
 
-        segmentation_masks = self._decode_segment(part_heatmap_logits, image_size, output.image_size,
-                                                  padding, self.mask_threshold)
+        part_masks = []
+        for part_mask in part_heatmap_logits.transpose((2, 0, 1)):
+            part_mask = np.expand_dims(part_mask, axis=2)
+            part_mask = self._fix_logits_size(part_mask)
+
+            part_segment = self._decode_part_segment(part_mask, image_size, output.image_size,
+                                                     padding, self.part_mask_threshold)
+            part_masks.append(part_segment)
+
+        part_masks = np.array(part_masks).squeeze()
+
+        if self.debug:
+            segmentation_masks = self._decode_segment(part_heatmap_logits, image_size, output.image_size,
+                                                      padding, self.part_mask_threshold, apply_sigmoid_activation=True)
+
+            self._visualize_maps(segmentation_masks.transpose((2, 0, 1)), "PartMaps",
+                                 columns=6, figure_titles=PART_CHANNELS)
+
+            self._visualize_maps(part_masks, "PartMasks",
+                                 columns=6, figure_titles=PART_CHANNELS)
 
         # debugging code
         if False:
@@ -189,7 +207,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
         # fix format of masks
         mask = mask.squeeze()
-        segmentation_masks = np.transpose(segmentation_masks, (2, 0, 1))
+        segmentation_masks = part_masks  # np.transpose(part_masks, (2, 0, 1))
 
         # visiongraph conversion
         results = ResultList()
@@ -217,17 +235,25 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                 return output_name
         raise Exception(f"Output Name '{name}' not found in {names}")
 
-    def _visualize_heatmaps(self, heatmap_logits: np.ndarray):
+    def _visualize_maps(self, heatmap_logits: np.ndarray, title: str,
+                        columns: int = 4, rows: int = 5,
+                        figure_titles: Optional[List[str]] = None):
         import matplotlib.pyplot as plt
 
-        hmaps = np.asarray(heatmap_logits[0])
+        hmaps = heatmap_logits.squeeze()
 
         fig = plt.figure(figsize=(8, 8))
-        columns = 4
-        rows = 5
+        plt.title(title)
         for i in range(0, hmaps.shape[0]):
             img = hmaps[i]
-            fig.add_subplot(rows, columns, i + 1)
+            ax = fig.add_subplot(rows, columns, i + 1)
+            ax.get_xaxis().set_visible(False)
+            ax.get_yaxis().set_visible(False)
+
+            if figure_titles is not None:
+                fig_title = figure_titles[i]
+                ax.set_title(fig_title, fontsize=10)
+
             plt.imshow(img)
         plt.show()
 
@@ -245,18 +271,64 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
         return poses
 
-    def _decode_segment(self, segments_logits: np.ndarray,
+    def _decode_segment(self, logits: np.ndarray,
                         original_size: Size2D, model_input_size: Size2D,
-                        padding: Padding, threshold: float) -> np.ndarray:
+                        padding: Padding, threshold: float,
+                        apply_sigmoid_activation: bool = True,
+                        apply_masking: bool = True) -> np.ndarray:
         tensors = scale_and_crop_to_input_tensor_shape(
-            segments_logits,
+            logits,
             int(original_size.height), int(original_size.width),
             int(model_input_size.height), int(model_input_size.width),
-            padding=padding, apply_sigmoid_activation=True, resize_method=None,
+            padding=padding,
+            apply_sigmoid_activation=apply_sigmoid_activation,
+            resize_method=None,
             skip_padding_and_resize=False
         )
 
-        return to_mask_tensor(tensors, threshold)
+        if apply_masking:
+            to_mask_tensor(tensors, threshold)
+
+        return tensors
+
+    def _decode_part_segment(self, logits: np.ndarray,
+                             original_size: Size2D, model_input_size: Size2D,
+                             padding: Padding, threshold: float):
+        decoded_logits = self._decode_segment(logits,
+                                              original_size,
+                                              model_input_size, padding,
+                                              self.part_mask_threshold,
+                                              apply_sigmoid_activation=True,
+                                              apply_masking=False)
+
+        decoded_2 = self._decode_segment(logits,
+                                         original_size,
+                                         model_input_size, padding,
+                                         self.part_mask_threshold,
+                                         apply_sigmoid_activation=False,
+                                         apply_masking=False)
+        decoded_2[decoded_2 < 0] = 0
+        decoded_2 = self._norm(decoded_2) > 0.6
+        # return decoded_2
+
+        # thresholding is not so nice
+        return decoded_logits >= 0.999
+
+    def _get_scaled_scores(
+            self,
+            logits: np.ndarray,
+            resize_method: Optional[str] = None
+    ) -> np.ndarray:
+        return scale_and_crop_to_input_tensor_shape(
+            logits,
+            self.original_size.height,
+            self.original_size.width,
+            self.model_input_size.height,
+            self.model_input_size.width,
+            padding=self.padding,
+            apply_sigmoid_activation=True,
+            resize_method=resize_method
+        )
 
     def _calculate_padding(self, input_size: Size2D, target_size: Size2D) -> Padding:
         input_height, input_width = input_size.height, input_size.width
@@ -286,6 +358,16 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         if self.engine.order == InputShapeOrder.NCHW:
             t = np.rollaxis(t, 0, 3)
         return t
+
+    def _fix_logits_size(self, logits: np.ndarray, tw: int = 1, th: int = 1) -> np.ndarray:
+        h, w = logits.shape[:2]
+        result = np.zeros(shape=(h + th, w + tw, 1))
+        result[0:h, 0:w, :] = logits[:]
+        return result
+
+    @staticmethod
+    def _norm(x: np.ndarray) -> np.ndarray:
+        return (x - np.min(x)) / (np.max(x) - np.min(x))
 
     def release(self):
         self.engine.release()

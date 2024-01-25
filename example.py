@@ -52,6 +52,7 @@ class PoseEstimationExample(BaseGraph):
                         (7, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2, cv2.LINE_AA)
 
             cv2.imshow("Pose Estimator", frame)
+            cv2.imshow("Pose Mask", results[0].colored_part_map)
             if cv2.waitKey(1) & 0xFF == 27:
                 self.close()
         else:
