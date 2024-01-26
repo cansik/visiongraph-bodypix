@@ -145,6 +145,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         padding = self._calculate_padding(image_size, output.image_size)
 
         # segment logits hack
+        original_logits = segments_logits
         segments_logits = self._fix_logits_size(segments_logits)
 
         # bodypix decoding
@@ -155,8 +156,11 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         mask = (mask * 255).astype(np.uint8)
 
         part_masks = []
-        for part_mask in part_heatmap_logits.transpose((2, 0, 1)):
+        for i, part_mask in enumerate(part_heatmap_logits.transpose((2, 0, 1))):
             part_mask = np.expand_dims(part_mask, axis=2)
+
+            self._decode_by_example(original_logits, part_mask, short_offsets[i])
+
             part_mask = self._fix_logits_size(part_mask)
 
             part_segment = self._decode_part_segment(part_mask, image_size, output.image_size,
@@ -375,3 +379,25 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
     @staticmethod
     def create(config: BodyPixPoseConfig = BodyPixPoseConfig.RESNET_S16_480x640_FP32) -> "BodyPixPoseEstimator":
         return BodyPixPoseEstimator(config.value)
+
+    def _decode_by_example(self, mask_logits: np.ndarray, heatmap: np.ndarray, offset: np.ndarray):
+        mask = sigmoid(mask_logits) > 0.7
+        heatmap[np.invert(mask)] = -1
+
+        heatmap_sigmoid = sigmoid(heatmap)
+        y_heat, x_heat, _ = np.unravel_index(np.argmax(heatmap_sigmoid, axis=None), heatmap_sigmoid.shape)
+
+        # partHeatmapPositions.append([x_heat, y_heat])
+        # partScores.append(heatmap_sigmoid[y_heat, x_heat].numpy())
+
+        position = [x_heat, y_heat]
+        score = float(heatmap_sigmoid[y_heat, x_heat])
+
+        # Offset Corresponding to heatmap x and y
+        x_offset = offset[y_heat, x_heat]
+        y_offset = offset[y_heat, x_heat, heatmap_sigmoid.shape[1] + i]
+        partOffsetVector.append([x_offset, y_offset])
+
+        key_x = x_heat * self.stride + x_offset
+        key_y = y_heat * self.stride + y_offset
+        partPositions.append([key_x, key_y])
