@@ -64,15 +64,26 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
         # extract single keypoints (max scores)
         if len(keypoints_classidscorexy) > 0:
-            keypoints_classidscorexy = extract_max_score_points_unique(keypoints_classidscorexy)
+            keypoints_classidscorexy = extract_max_score_points_unique(keypoints_classidscorexy, 5)
 
             # only get unique values
             unique_first_values, unique_indices = np.unique(keypoints_classidscorexy[:, 0], return_index=True)
             keypoints_classidscorexy = keypoints_classidscorexy[unique_indices]
+            unique_keypoints = list(keypoints_classidscorexy)
+
+            # add empty keypoints to always have 17
+            if len(unique_keypoints) != 17:
+                all_points = set(keypoints_classidscorexy[:, 0].astype(int))
+                for i in range(17):
+                    if i in all_points:
+                        continue
+                    unique_keypoints.insert(i, [i, 0, 0, 0])
+        else:
+            unique_keypoints = []
 
         # create visiongraph output
         results = ResultList()
-        for raw_pose in [keypoints_classidscorexy]:
+        for raw_pose in [unique_keypoints]:
             key_points: List[Tuple[float, float, float, float]] = []
 
             score_sum = 0
