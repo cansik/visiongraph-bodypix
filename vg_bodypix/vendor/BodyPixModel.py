@@ -16,6 +16,7 @@ class BodyPix(AbstractModel):
             model_path: Optional[str] = 'bodypix_resnet50_stride16_1x3x480x640.onnx',
             providers: Optional[List] = None,
             strides: Optional[int] = None,
+            map_score_th: float = 0.6
     ):
         """BodyPix
 
@@ -34,6 +35,7 @@ class BodyPix(AbstractModel):
             runtime=runtime,
             model_path=model_path,
             providers=providers,
+            map_score_th=map_score_th
         )
         self._swap = (2, 0, 1)
         self._mean = np.asarray([0.0, 0.0, 0.0])

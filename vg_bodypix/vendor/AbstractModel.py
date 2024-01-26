@@ -12,7 +12,7 @@ class AbstractModel(ABC):
     """
     _runtime: str = 'onnx'
     _model_path: str = ''
-    _class_score_th: float = 0.35
+    _map_score_th: float = 0.6
     _input_shapes: List[List[int]] = []
     _input_names: List[str] = []
     _output_shapes: List[List[int]] = []
@@ -43,7 +43,7 @@ class AbstractModel(ABC):
             *,
             runtime: Optional[str] = 'onnx',
             model_path: Optional[str] = '',
-            class_score_th: Optional[float] = 0.35,
+            map_score_th: Optional[float] = 0.6,
             providers: Optional[List] = [
                 (
                         'TensorrtExecutionProvider', {
@@ -58,7 +58,7 @@ class AbstractModel(ABC):
     ):
         self._runtime = runtime
         self._model_path = model_path
-        self._class_score_th = class_score_th
+        self._map_score_th = map_score_th
         self._providers = providers
 
         # Model loading
@@ -124,8 +124,14 @@ class AbstractModel(ABC):
             self._w_index = 2
         elif self._runtime == 'openvino':
             import openvino as ov  # type: ignore
+            import vg_bodypix.vendor.openvino_utils as ov_utils
+
             core = ov.Core()
             model = core.read_model(model=model_path)
+
+            # adjust model to use new map score threshold
+            ov_utils.set_mask_score_threshold(model, self._map_score_th)
+
             compiled_model = core.compile_model(model=model, device_name=providers[0])
 
             self._interpreter = compiled_model

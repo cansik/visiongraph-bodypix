@@ -18,12 +18,18 @@ from vg_bodypix.vendor.utils import affine_transform, extract_max_score_points_u
 
 class BodyPixPoseConfig(Enum):
     RESNET_S16_256x320 = RepositoryAsset("bodypix_resnet50_stride16_1x3x256x320.onnx"), 16
+    RESNET_S16_384x288 = RepositoryAsset("bodypix_resnet50_stride16_Nx3x384x288.onnx"), 16
     RESNET_S16_480x640 = RepositoryAsset("bodypix_resnet50_stride16_1x3x480x640.onnx"), 16
+    RESNET_S16_640x640 = RepositoryAsset("bodypix_resnet50_stride16_1x3x640x640.onnx"), 16
+    RESNET_S16_736x1280 = RepositoryAsset("bodypix_resnet50_stride16_1x3x736x1280.onnx"), 16
 
 
 class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
-    def __init__(self, model_asset: Asset, strides: Optional[int] = None, min_score: float = 0.2):
+    def __init__(self, model_asset: Asset, strides: Optional[int] = None,
+                 min_score: float = 0.2, mask_min_score: float = 0.6):
         super().__init__(min_score)
+
+        self.mask_min_score: float = mask_min_score
 
         self.model_asset = model_asset
 
@@ -40,7 +46,8 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
             model_path=self.model_asset.path,
             providers=self.providers,
             runtime=self.runtime,
-            strides=self.strides
+            strides=self.strides,
+            map_score_th=self.mask_min_score
         )
 
     def process(self, image: np.ndarray) -> ResultList[BodyPixPose]:
