@@ -77,7 +77,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                 for i in range(17):
                     if i in all_points:
                         continue
-                    unique_keypoints.insert(i, [i, 0, 0, 0])
+                    unique_keypoints.insert(i, np.array([i, -1, 0, 0], dtype=float))
         else:
             unique_keypoints = []
 
@@ -88,7 +88,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
             score_sum = 0
             for index, score, x, y in raw_pose:
-                key_points.append((x / tensor_w, y / tensor_h, score, 1.0))
+                key_points.append((x / tensor_w, y / tensor_h, 0.0, score))
                 score_sum += score
 
             score_sum /= len(raw_pose)
