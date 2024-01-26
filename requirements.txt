@@ -1,1 +1,1 @@
-visiongraph[openvino]~=0.1.52.0
+visiongraph[openvino]~=0.1.53.1
