@@ -3,11 +3,11 @@ from typing import Optional, List, Tuple
 
 import cv2
 import numpy as np
-from visiongraph import list_of_vector4D
 from visiongraph.data.Asset import Asset
 from visiongraph.data.RepositoryAsset import RepositoryAsset
 from visiongraph.estimator.spatial.pose.PoseEstimator import PoseEstimator
 from visiongraph.result.ResultList import ResultList
+from visiongraph.util.VectorUtils import list_of_vector4D
 
 from vg_bodypix.BodyPixPose import BodyPixPose
 from vg_bodypix.vendor.BodyPixModel import BodyPix

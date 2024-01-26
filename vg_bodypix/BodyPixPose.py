@@ -2,7 +2,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 import vector
-from visiongraph import InstanceSegmentationResult
+from visiongraph.result.spatial.InstanceSegmentationResult import InstanceSegmentationResult
 from visiongraph.result.spatial.pose.COCOPose import COCOPose
 from visiongraph.result.spatial.pose.PoseLandmarkResult import POSE_DETECTION_ID, POSE_DETECTION_NAME
 
