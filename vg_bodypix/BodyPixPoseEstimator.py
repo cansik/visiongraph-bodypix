@@ -74,7 +74,6 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
             pose = BodyPixPose(float(score_sum), list_of_vector4D(key_points),
                                cv2.cvtColor(ft_foreground_mask, cv2.COLOR_BGR2GRAY),
                                ft_mask_class_id.squeeze())
-            # pose.map_coordinates(output.image_size, Size2D.from_image(image), src_roi=output.padding_box)
             results.append(pose)
 
         return results
