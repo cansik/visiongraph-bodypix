@@ -49,7 +49,14 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         # post-process masks
         ft_foreground_mask, ft_mask_class_id = self._fine_tune_mask_position(foreground_mask_zero_or_255,
                                                                              colored_mask_classid,
-                                                                             w, h)
+                                                                             tensor_w, tensor_h)
+
+        # resize if necessary to match original size
+        if ft_foreground_mask.shape[0] != h or ft_foreground_mask.shape[1] != w:
+            ft_foreground_mask = cv2.resize(ft_foreground_mask, (w, h))
+
+        if ft_mask_class_id.shape[0] != h or ft_mask_class_id.shape[1] != w:
+            ft_mask_class_id = cv2.resize(ft_mask_class_id, (w, h))
 
         # eliminate low score keypoints
         score_keep = keypoints_classidscorexy[..., 1] >= self.min_score
@@ -58,6 +65,10 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         # extract single keypoints (max scores)
         if len(keypoints_classidscorexy) > 0:
             keypoints_classidscorexy = extract_max_score_points_unique(keypoints_classidscorexy)
+
+            # only get unique values
+            unique_first_values, unique_indices = np.unique(keypoints_classidscorexy[:, 0], return_index=True)
+            keypoints_classidscorexy = keypoints_classidscorexy[unique_indices]
 
         # create visiongraph output
         results = ResultList()
@@ -82,13 +93,6 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                  foreground_mask_zero_or_255: np.ndarray,
                                  colored_mask_classid: np.ndarray,
                                  input_width: int, input_height: int) -> Tuple[np.ndarray, np.ndarray]:
-
-        # Resize if necessary
-        if foreground_mask_zero_or_255.shape[0] != input_height or foreground_mask_zero_or_255.shape[1] != input_width:
-            foreground_mask_zero_or_255 = cv2.resize(foreground_mask_zero_or_255, (input_width, input_height))
-
-        if colored_mask_classid.shape[0] != input_height or colored_mask_classid.shape[1] != input_width:
-            colored_mask_classid = cv2.resize(colored_mask_classid, (input_width, input_height))
 
         # Fine-tune position of mask image
         number_of_fine_tuning_pixels: int = self.model.strides // 2

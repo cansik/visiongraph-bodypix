@@ -9,6 +9,12 @@ BODY_COLORS = [
     (47, 150, 224), (65, 125, 224), (84, 101, 214), (99, 81, 195)
 ]
 
+PART_NAMES = [
+    'nose', 'leftEye', 'rightEye', 'leftEar', 'rightEar', 'leftShoulder',
+    'rightShoulder', 'leftElbow', 'rightElbow', 'leftWrist', 'rightWrist',
+    'leftHip', 'rightHip', 'leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle'
+]
+
 
 @dataclass(frozen=False)
 class Box:
