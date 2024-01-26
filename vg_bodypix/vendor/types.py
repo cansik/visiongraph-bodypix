@@ -1,8 +1,6 @@
-# based on:
-# https://github.com/tensorflow/tfjs-models/blob/body-pix-v2.0.4/body-pix/src/output_rendering_util.ts
+from dataclasses import dataclass
 
-
-RAINBOW_PART_COLORS = [
+BODY_COLORS = [
     (110, 64, 170), (143, 61, 178), (178, 60, 178), (210, 62, 167),
     (238, 67, 149), (255, 78, 125), (255, 94, 99), (255, 115, 75),
     (255, 140, 56), (239, 167, 47), (217, 194, 49), (194, 219, 64),
@@ -10,3 +8,13 @@ RAINBOW_PART_COLORS = [
     (40, 234, 141), (28, 219, 169), (26, 199, 194), (33, 176, 213),
     (47, 150, 224), (65, 125, 224), (84, 101, 214), (99, 81, 195)
 ]
+
+
+@dataclass(frozen=False)
+class Box:
+    classid: int
+    score: float
+    x1: int
+    y1: int
+    x2: int
+    y2: int

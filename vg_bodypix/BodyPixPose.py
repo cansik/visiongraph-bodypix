@@ -6,15 +6,15 @@ from visiongraph import InstanceSegmentationResult
 from visiongraph.result.spatial.pose.COCOPose import COCOPose
 from visiongraph.result.spatial.pose.PoseLandmarkResult import POSE_DETECTION_ID, POSE_DETECTION_NAME
 
-from vg_bodypix.bodypix_js_utils.output_rendering_util import RAINBOW_PART_COLORS
+from vg_bodypix.vendor.types import BODY_COLORS
 
 
 class BodyPixPose(COCOPose, InstanceSegmentationResult):
-    def __init__(self, score: float, landmarks: vector.VectorNumpy4D, mask: np.ndarray, segmentation_masks: np.ndarray):
+    def __init__(self, score: float, landmarks: vector.VectorNumpy4D, mask: np.ndarray, body_parts_map: np.ndarray):
         COCOPose.__init__(self, score, landmarks)
         InstanceSegmentationResult.__init__(self, POSE_DETECTION_ID, POSE_DETECTION_NAME,
                                             score, mask, self.bounding_box)
-        self.segmentation_masks = segmentation_masks
+        self.body_parts_map = body_parts_map
 
     def annotate(self, image: np.ndarray, show_info: bool = True, info_text: Optional[str] = None,
                  color: Optional[Sequence[int]] = None,
@@ -25,21 +25,8 @@ class BodyPixPose(COCOPose, InstanceSegmentationResult):
         COCOPose.annotate(self, image, show_info, info_text, color, show_bounding_box, min_score, **kwargs)
 
     @property
-    def combined_part_map(self) -> np.ndarray:
-        combined_mask = np.zeros(shape=self.segmentation_masks[0].shape, dtype=np.uint8)
-
-        # Iterate through each mask and assign a unique ID
-        current_id = 0
-        for mask in self.segmentation_masks:
-            # Assign the current ID to the inverted mask
-            combined_mask[mask == 1] = current_id
-            current_id += 1
-
-        return combined_mask
-
-    @property
     def colored_part_map(self):
-        _part_colors = RAINBOW_PART_COLORS
+        _part_colors = BODY_COLORS
         part_colors_array = np.asarray(_part_colors)
         default_color = (0, 0, 0)
 
@@ -52,7 +39,7 @@ class BodyPixPose(COCOPose, InstanceSegmentationResult):
 
         part_segmentation_colored = np.take(
             part_colors_with_default_array,
-            self.combined_part_map,
+            self.body_parts_map,
             axis=-2
         )
 
