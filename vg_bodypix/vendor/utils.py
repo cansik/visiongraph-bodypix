@@ -38,12 +38,13 @@ def extract_max_score_points_unique(points: np.ndarray, radius: int = 20):
 
 def affine_transform(image: np.ndarray, width: int, height: int, dx: int, dy: int) -> np.ndarray:
     # Create a transformation matrix for a parallel shift
-    afin_matrix = np.float32([[1, 0, dx], [0, 1, dy]])
+    affine_matrix = np.float32([[1, 0, dx], [0, 1, dy]])
+
     # apply an infinite transformation
-    afin_image = \
+    affine_image = \
         cv2.warpAffine(
             src=image,
-            M=afin_matrix,
+            M=affine_matrix,
             dsize=(width, height)
         )
-    return afin_image
+    return affine_image

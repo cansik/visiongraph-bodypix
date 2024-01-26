@@ -82,6 +82,14 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                  foreground_mask_zero_or_255: np.ndarray,
                                  colored_mask_classid: np.ndarray,
                                  input_width: int, input_height: int) -> Tuple[np.ndarray, np.ndarray]:
+
+        # Resize if necessary
+        if foreground_mask_zero_or_255.shape[0] != input_height or foreground_mask_zero_or_255.shape[1] != input_width:
+            foreground_mask_zero_or_255 = cv2.resize(foreground_mask_zero_or_255, (input_width, input_height))
+
+        if colored_mask_classid.shape[0] != input_height or colored_mask_classid.shape[1] != input_width:
+            colored_mask_classid = cv2.resize(colored_mask_classid, (input_width, input_height))
+
         # Fine-tune position of mask image
         number_of_fine_tuning_pixels: int = self.model.strides // 2
         if number_of_fine_tuning_pixels > 0:
