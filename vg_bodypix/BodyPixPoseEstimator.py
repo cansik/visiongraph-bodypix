@@ -6,7 +6,9 @@ import numpy as np
 from visiongraph.data.Asset import Asset
 from visiongraph.data.RepositoryAsset import RepositoryAsset
 from visiongraph.estimator.spatial.pose.PoseEstimator import PoseEstimator
+from visiongraph.model.geometry.Size2D import Size2D
 from visiongraph.result.ResultList import ResultList
+from visiongraph.util import ImageUtils
 from visiongraph.util.VectorUtils import list_of_vector4D
 
 from vg_bodypix.BodyPixPose import BodyPixPose
@@ -31,6 +33,8 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         self.runtime: str = "openvino"
         self.providers: List[str] = ["AUTO"]
 
+        self.padding_color = (114, 114, 114)
+
     def setup(self):
         self.model = BodyPix(
             model_path=self.model_asset.path,
@@ -43,13 +47,20 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         h, w = image.shape[:2]
         tensor_w, tensor_h = self.model.input_size
 
+        # pad input
+        padded_image, pad_box = ImageUtils.resize_and_pad(image, (tensor_w, tensor_h), color=self.padding_color)
+
         # inference
-        foreground_mask_zero_or_255, colored_mask_classid, keypoints_classidscorexy = self.model(image)
+        foreground_mask_zero_or_255, colored_mask_classid, keypoints_classidscorexy = self.model(padded_image)
 
         # post-process masks
         ft_foreground_mask, ft_mask_class_id = self._fine_tune_mask_position(foreground_mask_zero_or_255,
                                                                              colored_mask_classid,
                                                                              tensor_w, tensor_h)
+
+        # remove padding of output masks
+        ft_foreground_mask = ImageUtils.roi(ft_foreground_mask, pad_box)
+        ft_mask_class_id = ImageUtils.roi(ft_mask_class_id, pad_box)
 
         # resize if necessary to match original size
         if ft_foreground_mask.shape[0] != h or ft_foreground_mask.shape[1] != w:
@@ -98,6 +109,8 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
                                ft_mask_class_id.squeeze())
             results.append(pose)
 
+        # fix padding of key-points
+        pose.map_coordinates(Size2D(tensor_w, tensor_h), Size2D.from_image(image), src_roi=pad_box)
         return results
 
     def _fine_tune_mask_position(self,
