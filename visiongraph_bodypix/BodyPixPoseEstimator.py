@@ -6,7 +6,6 @@ import numpy as np
 from visiongraph.data.Asset import Asset
 from visiongraph.data.LocalAsset import LocalAsset
 from visiongraph.estimator.spatial.pose.PoseEstimator import PoseEstimator
-from visiongraph.model.geometry.Size2D import Size2D
 from visiongraph.result.ResultList import ResultList
 from visiongraph.util import ImageUtils
 from visiongraph.util.VectorUtils import list_of_vector4D
@@ -15,7 +14,7 @@ from visiongraph_bodypix.BodyPixBackend import BodyPixBackend
 from visiongraph_bodypix.BodyPixPose import BodyPixPose
 from visiongraph_bodypix.BodyPixPoseConfig import BodyPixPoseConfig
 from visiongraph_bodypix.vendor.BodyPixModel import BodyPix
-from visiongraph_bodypix.vendor.utils import extract_max_score_points_unique
+from visiongraph_bodypix.vendor.utils import select_keypoints
 
 
 class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
@@ -60,30 +59,28 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         # pad input
         padded_image, pad_box = ImageUtils.resize_and_pad(image, (tensor_w, tensor_h), color=self.padding_color)
 
-        foreground_mask, parts, keypoints_classidscorexy = self.model(padded_image)
+        foreground_mask, parts, keypoints = self.model(padded_image)
 
-        # The model outputs masks in input coordinates. Remove letterboxing before resizing.
+        # Remove letterboxing from both masks and keypoints in model pixels.
         foreground_mask = ImageUtils.roi(foreground_mask, pad_box)
         parts = ImageUtils.roi(parts, pad_box)
+
+        keypoints = keypoints[keypoints[:, 1] >= self.min_score]
+        keypoints[:, 2:] -= (pad_box.x_min, pad_box.y_min)
+        keypoints = select_keypoints(keypoints, foreground_mask[:, :, 0])
+
+        results = ResultList()
+        if len(keypoints) == 0:
+            return results
+
         if foreground_mask.shape[:2] != (h, w):
             foreground_mask = cv2.resize(foreground_mask, (w, h))
             parts = cv2.resize(parts, (w, h), interpolation=cv2.INTER_NEAREST)
 
-        # eliminate low score keypoints
-        score_keep = keypoints_classidscorexy[..., 1] >= self.min_score
-        keypoints_classidscorexy = keypoints_classidscorexy[score_keep, :]
-
-        results = ResultList()
-        if len(keypoints_classidscorexy) == 0:
-            return results
-
-        keypoints = extract_max_score_points_unique(keypoints_classidscorexy, 5)
-        _, indices = np.unique(keypoints[:, 0], return_index=True)
-
         # Keep a slot for each COCO landmark, including missing points.
         points = [(0.0, 0.0, 0.0, -1.0)] * 17
-        for index, score, x, y in keypoints[indices]:
-            points[int(index)] = (x / tensor_w, y / tensor_h, 0.0, score)
+        for index, score, x, y in keypoints:
+            points[int(index)] = (x / pad_box.width, y / pad_box.height, 0.0, score)
 
         pose = BodyPixPose(
             float(sum(point[3] for point in points) / len(points)),
@@ -92,9 +89,6 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
             parts.reshape(h, w),
         )
         results.append(pose)
-
-        # fix padding of key-points
-        pose.map_coordinates(Size2D(tensor_w, tensor_h), Size2D.from_image(image), src_roi=pad_box)
         return results
 
     def release(self):

@@ -1,35 +1,36 @@
+import cv2
 import numpy as np
 
+OUTPUT_STRIDE = 16
 
-def extract_max_score_points_unique(points: np.ndarray, radius: int = 20):
-    """
-    Extracts the points with the maximum score within a specified radius for each classid, ensuring uniqueness.
 
-    Parameters:
-    points (np.ndarray): An array of shape [n, 4] where each row represents [classid, score, x, y].
-    radius (float): The radius within which to search for points.
+def select_keypoints(points: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Select one [id, score, x, y] prediction per joint for the main person."""
+    h, w = mask.shape
+    x, y = points[:, 2:].T
+    points = points[(x >= 0) & (x < w) & (y >= 0) & (y < h)]
+    if not len(points):
+        return points
 
-    Returns:
-    np.ndarray: An array of extracted unique points with the maximum score within the specified radius for each classid.
-    """
-    # Initialize an empty list to store the maximum score points
-    max_score_points = []
-    # Iterate over each unique classid in the array
-    for classid in np.unique(points[:, 0]):
-        class_points = points[points[:, 0] == classid]
-        while class_points.size > 0:
-            # Take the first point as the reference
-            reference_point = class_points[0]
-            _, _, ref_x, ref_y = reference_point
-            # Calculate the distance from the reference point to all other points in the same class
-            distances = np.sqrt((class_points[:, 2] - ref_x) ** 2 + (class_points[:, 3] - ref_y) ** 2)
-            # Filter points within the specified radius
-            within_radius = class_points[distances <= radius]
-            # Find the point with the maximum score within the radius
-            if within_radius.size > 0:
-                max_score_point = within_radius[within_radius[:, 1].argmax()]
-                max_score_points.append(max_score_point)
-            # Remove the selected points from the class_points
-            class_points = np.array([point for point in class_points if list(point) not in within_radius.tolist()])
-    # Convert the list of points back to a NumPy array
-    return np.array(max_score_points)
+    # Bridge small gaps in the silhouette, then allow joints just outside its edge.
+    kernel = np.ones((OUTPUT_STRIDE + 1, OUTPUT_STRIDE + 1), np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.dilate(mask, kernel))
+    if count > 1:
+        largest = 1 + stats[1:, cv2.CC_STAT_AREA].argmax()
+        subject = cv2.dilate((labels == largest).astype(np.uint8), kernel)
+        x, y = points[:, 2:].astype(int).T
+        points = points[subject[y, x] != 0]
+
+    # Nearby grid cells vote for the same joint. Keep the strongest prediction
+    # in the neighborhood with the most support, independent of grid order.
+    _, scores, x, y = points.T
+    points = points[np.lexsort((y, x, -scores))]
+    selected = []
+    for joint in np.unique(points[:, 0]):
+        candidates = points[points[:, 0] == joint]
+        xy = candidates[:, 2:]
+        neighbors = np.linalg.norm(xy[:, None] - xy, axis=2) <= OUTPUT_STRIDE
+        support = neighbors @ candidates[:, 1]
+        cluster = candidates[neighbors[support.argmax()]]
+        selected.append(cluster[0])
+    return np.asarray(selected, dtype=points.dtype).reshape(-1, 4)
