@@ -1,4 +1,4 @@
-.PHONY: sync fmt fmt-check lint test benchmark build
+.PHONY: sync fmt fmt-check lint test benchmark export build
 
 default: build
 
@@ -16,6 +16,9 @@ lint:
 
 test:
 	uv run --locked python -m pytest
+
+export:
+	uv run --locked --group export python convert.py
 
 benchmark:
 	uv run --locked --group benchmark python -m benchmark.compare

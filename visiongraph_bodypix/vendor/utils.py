@@ -1,4 +1,3 @@
-import cv2
 import numpy as np
 
 
@@ -34,17 +33,3 @@ def extract_max_score_points_unique(points: np.ndarray, radius: int = 20):
             class_points = np.array([point for point in class_points if list(point) not in within_radius.tolist()])
     # Convert the list of points back to a NumPy array
     return np.array(max_score_points)
-
-
-def affine_transform(image: np.ndarray, width: int, height: int, dx: int, dy: int) -> np.ndarray:
-    # Create a transformation matrix for a parallel shift
-    affine_matrix = np.float32([[1, 0, dx], [0, 1, dy]])
-
-    # apply an infinite transformation
-    affine_image = \
-        cv2.warpAffine(
-            src=image,
-            M=affine_matrix,
-            dsize=(width, height)
-        )
-    return affine_image

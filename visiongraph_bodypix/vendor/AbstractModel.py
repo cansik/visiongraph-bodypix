@@ -3,7 +3,7 @@ from typing import Tuple, Optional, List
 
 import numpy as np
 
-from vg_bodypix.vendor.types import Box
+from visiongraph_bodypix.vendor.types import Box
 
 
 class AbstractModel(ABC):
@@ -64,6 +64,9 @@ class AbstractModel(ABC):
         # Model loading
         if self._runtime == 'onnx':
             import onnxruntime  # type: ignore
+            coreml = any((p[0] if isinstance(p, tuple) else p) == "CoreMLExecutionProvider" for p in providers or [])
+            if coreml and "CoreMLExecutionProvider" not in onnxruntime.get_available_providers():
+                raise RuntimeError("This ONNX Runtime installation does not support Core ML")
             session_option = onnxruntime.SessionOptions()
             session_option.log_severity_level = 3
             self._interpreter = \
@@ -73,6 +76,10 @@ class AbstractModel(ABC):
                     providers=providers,
                 )
             self._providers = self._interpreter.get_providers()
+            if coreml:
+                if "CoreMLExecutionProvider" not in self._providers:
+                    raise RuntimeError("Core ML initialization failed, ONNX Runtime selected CPU only")
+                self._interpreter.disable_fallback()
             self._input_shapes = [
                 input.shape for input in self._interpreter.get_inputs()
             ]
@@ -92,7 +99,6 @@ class AbstractModel(ABC):
             self._swap = (2, 0, 1)
             self._h_index = 2
             self._w_index = 3
-            self.strides: int = 0
 
         elif self._runtime in ['tflite_runtime', 'tensorflow']:
             if self._runtime == 'tflite_runtime':
@@ -123,11 +129,19 @@ class AbstractModel(ABC):
             self._h_index = 1
             self._w_index = 2
         elif self._runtime == 'openvino':
-            import openvino as ov  # type: ignore
-            import vg_bodypix.vendor.openvino_utils as ov_utils
+            try:
+                import openvino as ov  # type: ignore
+            except ImportError as error:
+                raise ImportError("Install 'visiongraph-bodypix[openvino]' to use OpenVINO") from error
+            import visiongraph_bodypix.vendor.openvino_utils as ov_utils
 
             core = ov.Core()
             model = core.read_model(model=model_path)
+            # The estimator processes one frame at a time, including for dynamic-batch models.
+            shape = model.input().partial_shape
+            if shape[0].is_dynamic:
+                shape[0] = 1
+                model.reshape(shape)
 
             # adjust model to use new map score threshold
             ov_utils.set_mask_score_threshold(model, self._map_score_th)
@@ -155,7 +169,6 @@ class AbstractModel(ABC):
             self._swap = (2, 0, 1)
             self._h_index = 2
             self._w_index = 3
-            self.strides: int = 0
 
     @abstractmethod
     def __call__(

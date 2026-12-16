@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from benchmark.metrics import Prediction
-from vg_bodypix.vendor.types import BODY_COLORS
+from visiongraph_bodypix.vendor.types import BODY_COLORS
 
 
 def panel(image: np.ndarray, title: str) -> np.ndarray:
@@ -24,7 +24,7 @@ def overlay(image: np.ndarray, prediction: Prediction) -> np.ndarray:
     return result
 
 
-def save_preview(path: Path, image: np.ndarray, reference: Prediction, candidate: Prediction, runtime: str):
+def save_preview(path: Path, image: np.ndarray, reference: Prediction, candidate: Prediction, backend: str):
     diff = image // 3
     diff[reference.mask & ~candidate.mask] = (0, 165, 255)
     diff[candidate.mask & ~reference.mask] = (255, 220, 0)
@@ -32,7 +32,7 @@ def save_preview(path: Path, image: np.ndarray, reference: Prediction, candidate
     preview = np.hstack(
         [
             panel(overlay(image, reference), "TensorFlow"),
-            panel(overlay(image, candidate), runtime),
+            panel(overlay(image, candidate), backend),
             panel(diff, "Orange: missed   Cyan: extra   Pink: wrong part"),
         ]
     )

@@ -6,7 +6,7 @@ from visiongraph.result.spatial.InstanceSegmentationResult import InstanceSegmen
 from visiongraph.result.spatial.pose.COCOPose import COCOPose
 from visiongraph.result.spatial.pose.PoseLandmarkResult import POSE_DETECTION_ID, POSE_DETECTION_NAME
 
-from vg_bodypix.vendor.types import BODY_COLORS
+from visiongraph_bodypix.vendor.types import BODY_COLORS
 
 
 class BodyPixPose(COCOPose, InstanceSegmentationResult):

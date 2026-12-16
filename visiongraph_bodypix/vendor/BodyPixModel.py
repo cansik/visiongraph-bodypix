@@ -4,8 +4,8 @@ from typing import Optional, List
 import cv2
 import numpy as np
 
-from vg_bodypix.vendor.AbstractModel import AbstractModel
-from vg_bodypix.vendor.types import Box
+from visiongraph_bodypix.vendor.AbstractModel import AbstractModel
+from visiongraph_bodypix.vendor.types import Box
 
 
 class BodyPix(AbstractModel):
@@ -15,7 +15,6 @@ class BodyPix(AbstractModel):
             runtime: Optional[str] = 'onnx',
             model_path: Optional[str] = 'bodypix_resnet50_stride16_1x3x480x640.onnx',
             providers: Optional[List] = None,
-            strides: Optional[int] = None,
             map_score_th: float = 0.6
     ):
         """BodyPix
@@ -38,20 +37,6 @@ class BodyPix(AbstractModel):
             map_score_th=map_score_th
         )
         self._swap = (2, 0, 1)
-        self._mean = np.asarray([0.0, 0.0, 0.0])
-        self._std = np.asarray([1.0, 1.0, 1.0])
-
-        self.strides = strides
-
-        # auto detect stride (needs onnx)
-        if self.strides is None:
-            import onnx
-            model_proto = onnx.load(f=model_path)
-            float_segments_raw_output = [v for v in model_proto.graph.value_info if
-                                         v.name == 'float_segments_raw_output']
-            if len(float_segments_raw_output) >= 1:
-                w = float_segments_raw_output[0].type.tensor_type.shape.dim[-1].dim_value
-                self.strides = self._input_shapes[0][self._w_index] // w
 
     def __call__(
             self,

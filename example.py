@@ -14,7 +14,7 @@ from visiongraph.tracker.MotpyTracker import MotpyTracker
 from visiongraph.util.LoggingUtils import add_logging_parameter, setup_logging
 from visiongraph.util.TimeUtils import FPSTracer
 
-from vg_bodypix.BodyPixPoseEstimator import BodyPixPoseEstimator, BodyPixPoseConfig
+from visiongraph_bodypix import BodyPixPoseEstimator
 
 
 class PoseEstimationExample(BaseGraph):
@@ -25,7 +25,7 @@ class PoseEstimationExample(BaseGraph):
         if sliding_window:
             self.network = SlidingWindowEstimator(pose_network, 128, (256, 256), 0.5)
         else:
-            self.network = BodyPixPoseEstimator.create(BodyPixPoseConfig.RESNET_S16_480x640)
+            self.network = pose_network
         self.fps_tracer = FPSTracer()
         self.tracker = MotpyTracker()
 
@@ -57,7 +57,8 @@ class PoseEstimationExample(BaseGraph):
             )
 
             cv2.imshow("Pose Estimator", frame)
-            cv2.imshow("Pose Mask", results[0].colored_part_map)
+            if results and hasattr(results[0], "colored_part_map"):
+                cv2.imshow("Pose Mask", results[0].colored_part_map)
             if cv2.waitKey(1) & 0xFF == 27:
                 self.close()
         else:
@@ -73,7 +74,8 @@ class PoseEstimationExample(BaseGraph):
 def main():
     setup_logging(args.loglevel)
 
-    pipeline = PoseEstimationExample(args.input(), args.pose_estimator(), sliding_window=args.sliding_window)
+    pose_network = args.pose_estimator() if args.pose_estimator else BodyPixPoseEstimator.create()
+    pipeline = PoseEstimationExample(args.input(), pose_network, sliding_window=args.sliding_window)
     pipeline.configure(args)
     pipeline.open()
 
@@ -87,7 +89,7 @@ if __name__ == "__main__":
     add_input_step_choices(input_group)
 
     pose_group = parser.add_argument_group("pose estimator")
-    add_pose_estimation_step_choices(pose_group)
+    add_pose_estimation_step_choices(pose_group, default=None)
 
     PoseEstimationExample.add_params(parser)
 

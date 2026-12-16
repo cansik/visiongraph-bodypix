@@ -2,6 +2,7 @@ import argparse
 import json
 import platform
 from importlib.metadata import version
+from importlib.util import find_spec
 from pathlib import Path
 from time import perf_counter
 
@@ -12,19 +13,21 @@ from tf_bodypix.model import BodyPixModelWrapper, ModelArchitectureNames
 from visiongraph.data.LocalAsset import LocalAsset
 from visiongraph.util import ImageUtils
 
-from benchmark.assets import PENN_FUDAN, cases, prepare_assets, sha256
-from benchmark.metrics import Prediction, compare
 from benchmark import penn_fudan
+from benchmark.assets import DEFAULT_MODEL, PENN_FUDAN, cases, prepare_assets
+from benchmark.metrics import Prediction, compare
 from benchmark.preview import save_preview
-from vg_bodypix.BodyPixPoseEstimator import BodyPixPoseEstimator
+from visiongraph_bodypix import BodyPixBackend, BodyPixPoseConfig, BodyPixPoseEstimator
+from visiongraph_bodypix.BodyPixPoseConfig import MODEL_REVISION
 
-SIZE = (640, 480)
+MODELS = {config.name.removeprefix("RESNET_S16_"): config.value for config in BodyPixPoseConfig}
 MASK_THRESHOLD = 0.6
 JOINT_THRESHOLD = 0.2
 
 
 class Reference(BodyPixModelWrapper):
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, size: tuple[int, int]):
+        self.size = size
         model = load_model(str(directory), output_stride=16, architecture_name=ModelArchitectureNames.RESNET_50)
         super().__init__(model.predict_fn, model.output_stride)
 
@@ -34,7 +37,7 @@ class Reference(BodyPixModelWrapper):
 
     def process(self, image: np.ndarray) -> Prediction:
         h, w = image.shape[:2]
-        padded, box = ImageUtils.resize_and_pad(image, SIZE, color=(114, 114, 114))
+        padded, box = ImageUtils.resize_and_pad(image, self.size, color=(114, 114, 114))
         result = self.predict_single(cv2.cvtColor(padded, cv2.COLOR_BGR2RGB))
 
         def restore(array):
@@ -57,15 +60,14 @@ class Reference(BodyPixModelWrapper):
 
 
 class Candidate:
-    def __init__(self, path: Path, runtime: str):
+    def __init__(self, path: Path, backend: BodyPixBackend):
         self.estimator = BodyPixPoseEstimator(
-            LocalAsset(path), strides=16, min_score=JOINT_THRESHOLD, mask_min_score=MASK_THRESHOLD
+            LocalAsset(path), backend=backend, min_score=JOINT_THRESHOLD, mask_min_score=MASK_THRESHOLD
         )
-        self.estimator.runtime = runtime
-        self.estimator.providers = ["CPU"] if runtime == "openvino" else ["CPUExecutionProvider"]
+        if backend is BodyPixBackend.OPENVINO:
+            self.estimator.providers = ["CPU"]
         self.estimator.setup()
-        if tuple(self.estimator.model.input_size) != SIZE:
-            raise ValueError(f"Expected {SIZE} input")
+        self.size = self.estimator.model.input_size
 
     def process(self, image: np.ndarray) -> Prediction:
         h, w = image.shape[:2]
@@ -89,21 +91,30 @@ def measure(model, image, repeats):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare ResNet50 stride 16 BodyPix pipelines on CPU")
-    parser.add_argument("--runtime", choices=["openvino", "onnx"], default="openvino")
+    parser = argparse.ArgumentParser(description="Compare ResNet50 stride 16 BodyPix pipelines")
+    parser.add_argument("--backend", type=BodyPixBackend, choices=list(BodyPixBackend), default=BodyPixBackend.ONNX)
     parser.add_argument("--assets", type=Path, default=Path(".benchmark/assets"))
-    parser.add_argument("--onnx-model", type=Path, help="Override the pinned 640x480 ONNX export")
+    models = parser.add_mutually_exclusive_group()
+    models.add_argument("--model", choices=MODELS, help="Published input shape (height x width, default 480x640)")
+    models.add_argument("--onnx-model", type=Path, help="Use a local ONNX export")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--repeats", type=int, default=10)
     parser.add_argument("--skip-penn-fudan", action="store_true", help="Run only the six comparison cases")
     args = parser.parse_args()
+    if args.backend is BodyPixBackend.OPENVINO and find_spec("openvino") is None:
+        parser.error(
+            "OpenVINO requires the openvino extra. Run uv run --extra openvino --group benchmark python -m benchmark.compare --backend openvino"
+        )
     if args.repeats < 1:
         parser.error("--repeats must be positive")
 
-    path = prepare_assets(args.assets, args.onnx_model, not args.skip_penn_fudan)
-    output = args.output or Path(f".benchmark/{args.runtime}.json")
+    model = MODELS[args.model] if args.model else DEFAULT_MODEL
+    path = args.onnx_model or model.download(args.assets)
+    prepare_assets(args.assets, not args.skip_penn_fudan)
+    suffix = f"-{args.model}" if args.model else ""
+    output = args.output or Path(f".benchmark/{args.backend}{suffix}.json")
     report = {
-        "runtime": args.runtime,
+        "backend": args.backend.value,
         "platform": platform.platform(),
         "python": platform.python_version(),
         "versions": {
@@ -112,14 +123,13 @@ def main():
                 "tensorflow",
                 "tf-bodypix",
                 "visiongraph",
-                "openvino",
-                "onnxruntime",
+                "openvino" if args.backend is BodyPixBackend.OPENVINO else "onnxruntime",
                 "opencv-contrib-python",
                 "numpy",
             )
         },
-        "onnx_sha256": sha256(path),
-        "tensorflow_sha256": sha256(args.assets / "saved_model.pb"),
+        "onnx_model": path.name,
+        "model_revision": MODEL_REVISION if args.onnx_model is None else None,
         "repeats": args.repeats,
         "cases": {},
     }
@@ -127,21 +137,21 @@ def main():
         parser.error("--output must be a .json file")
     try:
         start = perf_counter()
-        reference = Reference(args.assets)
-        report["tf_setup_ms"] = (perf_counter() - start) * 1000
-        start = perf_counter()
-        candidate = Candidate(path, args.runtime)
+        candidate = Candidate(path, args.backend)
         report["candidate_setup_ms"] = (perf_counter() - start) * 1000
+        start = perf_counter()
+        reference = Reference(args.assets, candidate.size)
+        report["tf_setup_ms"] = (perf_counter() - start) * 1000
         print("case         mask IoU   parts   joints   error px   TF p50 ms   candidate p50 ms")
         for name, image in cases(args.assets).items():
             expected, tf_time = measure(reference, image, args.repeats)
-            actual, runtime_time = measure(candidate, image, args.repeats)
+            actual, backend_time = measure(candidate, image, args.repeats)
             metrics = compare(expected, actual)
-            save_preview(output.parent / output.stem / f"{name}.png", image, expected, actual, args.runtime)
+            save_preview(output.parent / output.stem / f"{name}.png", image, expected, actual, args.backend)
             report["cases"][name] = {
                 "size": list(image.shape[:2][::-1]),
                 "tf": tf_time,
-                "candidate": runtime_time,
+                "candidate": backend_time,
                 **metrics,
             }
             values = [
@@ -150,7 +160,7 @@ def main():
             ]
             joints = f"{metrics['matched_joints']}/{metrics['reference_joints']}"
             print(
-                f"{name:12} {values[0]:>8} {values[1]:>7} {joints:>8} {values[2]:>10} {tf_time['p50_ms']:>11.1f} {runtime_time['p50_ms']:>18.1f}"
+                f"{name:12} {values[0]:>8} {values[1]:>7} {joints:>8} {values[2]:>10} {tf_time['p50_ms']:>11.1f} {backend_time['p50_ms']:>18.1f}"
             )
         if not args.skip_penn_fudan:
             print("Evaluating Penn-Fudan masks...")
