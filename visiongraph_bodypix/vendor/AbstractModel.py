@@ -1,3 +1,5 @@
+# Adapted from PINTO0309's BodyPix demo. See licenses/NOTICE.txt.
+
 from abc import ABC, abstractmethod
 from typing import Tuple, Optional, List
 

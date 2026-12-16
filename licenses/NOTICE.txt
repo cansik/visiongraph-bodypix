@@ -1,0 +1,22 @@
+PINTO model zoo
+https://github.com/PINTO0309/PINTO_model_zoo/blob/main/035_BodyPix/demo/demo_bodypix_single_onnx.py
+
+The BodyPix demo was split into visiongraph_bodypix/vendor/AbstractModel.py,
+BodyPixModel.py and parts of types.py (Box and BODY_COLORS). Changes include
+Core ML provider selection, native OpenVINO support and output handling.
+See PINTO-model-zoo-MIT.txt.
+
+TensorFlow.js BodyPix
+https://github.com/tensorflow/tfjs-models/tree/master/body-pix
+
+The BodyPix model is converted to ONNX and downloaded separately.
+The landmark and body-part names in vendor/types.py follow these sources.
+  src/keypoints.ts      Copyright 2019 Google LLC. All Rights Reserved.
+  src/part_channels.ts  Copyright 2020 Google Inc. All Rights Reserved.
+See BodyPix-Apache-2.0.txt.
+
+Python TensorFlow BodyPix
+https://github.com/de-code/python-tf-bodypix
+
+The Python label lists in vendor/types.py match PART_NAMES and PART_CHANNELS
+in tf_bodypix/bodypix_js_utils. See tf-bodypix-MIT.txt.

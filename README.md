@@ -2,6 +2,8 @@
 
 [BodyPix](https://blog.tensorflow.org/2019/11/updated-bodypix-2.html) pose estimation and body part segmentation for [Visiongraph](https://github.com/cansik/visiongraph). Each detection includes 17 COCO landmarks, a foreground mask and a map of 24 body parts.
 
+![BodyPix pose landmarks and body-part segmentation on a synthetic image](https://raw.githubusercontent.com/cansik/visiongraph-bodypix/main/documentation/bodypix.jpg)
+
 ## Installation
 
 Requires Python 3.12 or newer.
@@ -22,7 +24,11 @@ estimator.setup()
 image = cv2.imread("person.jpg")
 for pose in estimator.process(image):
     cv2.imwrite("mask.png", pose.mask)
-    cv2.imwrite("parts.png", pose.colored_part_map)
+    pose.annotate(image, show_info=False)
+    cv2.imwrite("pose.png", image)
+    parts = pose.colored_part_map
+    parts[pose.mask < 128] = 0
+    cv2.imwrite("parts.png", parts)
 
 estimator.release()
 ```

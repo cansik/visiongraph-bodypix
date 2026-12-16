@@ -1,3 +1,5 @@
+# Adapted from PINTO0309's BodyPix demo. See licenses/NOTICE.txt.
+
 import copy
 from typing import Optional, List
 

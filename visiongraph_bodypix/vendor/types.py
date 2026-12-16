@@ -1,3 +1,5 @@
+# Adapted from the PINTO BodyPix demo and the TensorFlow.js and tf-bodypix label lists. See licenses/NOTICE.txt.
+
 from dataclasses import dataclass
 
 BODY_COLORS = [
