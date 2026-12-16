@@ -11,7 +11,7 @@ def update_constant(op, parameter_index: int, value: float):
 
 
 def set_mask_score_threshold(model: ov.Model, mask_score_threshold: float):
-    const = ov.runtime.opset1.constant(mask_score_threshold, ov.Type.f32)
+    const = ov.opset1.constant(mask_score_threshold, ov.Type.f32)
 
     ops = [op for op in model.get_ops() if op.friendly_name == "mask_score_threshold_less"]
     for op in ops:

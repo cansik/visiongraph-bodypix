@@ -25,8 +25,9 @@ class BodyPixPoseConfig(Enum):
 
 
 class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
-    def __init__(self, model_asset: Asset, strides: Optional[int] = None,
-                 min_score: float = 0.2, mask_min_score: float = 0.6):
+    def __init__(
+        self, model_asset: Asset, strides: Optional[int] = None, min_score: float = 0.2, mask_min_score: float = 0.6
+    ):
         super().__init__(min_score)
 
         self.mask_min_score: float = mask_min_score
@@ -47,7 +48,7 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
             providers=self.providers,
             runtime=self.runtime,
             strides=self.strides,
-            map_score_th=self.mask_min_score
+            map_score_th=self.mask_min_score,
         )
 
     def process(self, image: np.ndarray) -> ResultList[BodyPixPose]:
@@ -61,9 +62,9 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
         foreground_mask_zero_or_255, colored_mask_classid, keypoints_classidscorexy = self.model(padded_image)
 
         # post-process masks
-        ft_foreground_mask, ft_mask_class_id = self._fine_tune_mask_position(foreground_mask_zero_or_255,
-                                                                             colored_mask_classid,
-                                                                             tensor_w, tensor_h)
+        ft_foreground_mask, ft_mask_class_id = self._fine_tune_mask_position(
+            foreground_mask_zero_or_255, colored_mask_classid, tensor_w, tensor_h
+        )
 
         # remove padding of output masks
         ft_foreground_mask = ImageUtils.roi(ft_foreground_mask, pad_box)
@@ -111,39 +112,43 @@ class BodyPixPoseEstimator(PoseEstimator[BodyPixPose]):
 
             score_sum /= len(raw_pose)
 
-            pose = BodyPixPose(float(score_sum), list_of_vector4D(key_points),
-                               cv2.cvtColor(ft_foreground_mask, cv2.COLOR_BGR2GRAY),
-                               ft_mask_class_id.squeeze())
+            pose = BodyPixPose(
+                float(score_sum),
+                list_of_vector4D(key_points),
+                cv2.cvtColor(ft_foreground_mask, cv2.COLOR_BGR2GRAY),
+                ft_mask_class_id.squeeze(),
+            )
             results.append(pose)
 
         # fix padding of key-points
         pose.map_coordinates(Size2D(tensor_w, tensor_h), Size2D.from_image(image), src_roi=pad_box)
         return results
 
-    def _fine_tune_mask_position(self,
-                                 foreground_mask_zero_or_255: np.ndarray,
-                                 colored_mask_classid: np.ndarray,
-                                 input_width: int, input_height: int) -> Tuple[np.ndarray, np.ndarray]:
+    def _fine_tune_mask_position(
+        self,
+        foreground_mask_zero_or_255: np.ndarray,
+        colored_mask_classid: np.ndarray,
+        input_width: int,
+        input_height: int,
+    ) -> Tuple[np.ndarray, np.ndarray]:
 
         # Fine-tune position of mask image
         number_of_fine_tuning_pixels: int = self.model.strides // 2
         if number_of_fine_tuning_pixels > 0:
-            foreground_mask_zero_or_255 = \
-                affine_transform(
-                    image=foreground_mask_zero_or_255,
-                    height=input_height,
-                    width=input_width,
-                    dx=-number_of_fine_tuning_pixels,
-                    dy=-number_of_fine_tuning_pixels,
-                )
-            colored_mask_classid = \
-                affine_transform(
-                    image=colored_mask_classid,
-                    height=input_height,
-                    width=input_width,
-                    dx=-number_of_fine_tuning_pixels,
-                    dy=-number_of_fine_tuning_pixels,
-                )[..., np.newaxis]
+            foreground_mask_zero_or_255 = affine_transform(
+                image=foreground_mask_zero_or_255,
+                height=input_height,
+                width=input_width,
+                dx=-number_of_fine_tuning_pixels,
+                dy=-number_of_fine_tuning_pixels,
+            )
+            colored_mask_classid = affine_transform(
+                image=colored_mask_classid,
+                height=input_height,
+                width=input_width,
+                dx=-number_of_fine_tuning_pixels,
+                dy=-number_of_fine_tuning_pixels,
+            )[..., np.newaxis]
         return foreground_mask_zero_or_255, colored_mask_classid
 
     def release(self):
